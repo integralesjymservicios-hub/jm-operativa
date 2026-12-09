@@ -1,4 +1,4 @@
 window.APP_CONFIG = {
-api: 'https://script.google.com/macros/s/AKfycbyJlawFFqo6a4u-meK4167I_9aNsz9ArA4xlX4MG2a707YQNZd9b2kQjcppr1TWiUzrJw/exec',
+api: 'https://script.google.com/macros/s/AKfycbwq8ANVxo_7wQ56UpZepSP6BYKn38-jfFLxtF1XZO5fj9jIGXP8Jbj6Q1jdc3KkTcA/exec',
 empresa: 'J&M Operativa'
 };
