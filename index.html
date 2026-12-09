@@ -133,6 +133,7 @@ textarea{min-height:80px;resize:vertical}
 .b-warn{background:var(--warn-soft);color:var(--warn)}
 .b-info{background:var(--brand-soft);color:var(--ink)}
 .b-bad{background:var(--bad-soft);color:var(--bad)}
+.b-ok{background:var(--ok-soft);color:var(--ink)}
 .pinshow{font:700 18px var(--f-mono);letter-spacing:.15em;color:var(--brand)}
 .toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:10px;font-weight:600;font-size:14px;z-index:20;max-width:calc(100% - 32px);box-shadow:0 6px 24px rgb(0 0 0/.25)}
 .toast.ok{background:var(--ok);color:#fff}.toast.bad{background:var(--bad);color:#fff}
@@ -282,7 +283,7 @@ function flush(){
       OUT.partes=OUT.partes.filter(function(x){return x.id!==p.id});saveOut();
     }
     for(var o of OUT.otros.slice()){
-      try{await call(o.kind==='visita'?'guardarVisita':'guardarIncidencia',auth,o.data)}catch(e){return fail(e)}
+      try{await call(o.kind==='visita'?'guardarVisita':o.kind==='cierre'?'cerrarIncidencia':'guardarIncidencia',auth,o.data)}catch(e){return fail(e)}
       OUT.otros=OUT.otros.filter(function(x){return x.data.id!==o.data.id});saveOut();
     }
     S.qErr=null;return true;
@@ -301,7 +302,8 @@ function pinKey(k){
     .catch(function(e){S.busy=false;S.pin='';render();toast(appMsg(e)||'Sin conexión. Necesitas señal para entrar.','bad')})}
 }
 function aplicarBoot(b){
-  B={com:b.com,pts:b.pts,recientes:b.recientes||[],tipos:b.tipos||[]};jset('jm_boot',B);
+  var yaCerradas={};(OUT.otros||[]).forEach(function(o){if(o.kind==='cierre')yaCerradas[o.data.id]=1});
+  B={com:b.com,pts:b.pts,recientes:b.recientes||[],tipos:b.tipos||[],pend:(b.pend||[]).filter(function(x){return!yaCerradas[x.id]})};jset('jm_boot',B);
   var ab=b.abierta;
   if(ab&&!(OUT.rondas[ab.id]&&OUT.rondas[ab.id].fin)){
     if(!RON){RON=ab;RON.lecturas.forEach(function(l){l.env=1})}
@@ -386,14 +388,26 @@ function formIncidencia(){var cs=comSelect();
     '<div class="row">'+cs.html+'<label class="f">Fecha<input type="date" id="iFecha" value="'+today()+'"></label><label class="f" style="flex:0 1 120px">Hora<input type="time" id="iHora" value="'+horaAhora()+'"></label></div>'+
     '<label class="f">Dónde<input type="text" id="iLug" placeholder="Ej. Portal 4 · 3º"></label>'+
     '<label class="f">Qué ha pasado<textarea id="iInc" placeholder="Ej. La puerta del portal da golpe al cerrar."></textarea></label>'+
-    '<label class="f">Estado<select id="iEst"><option value="Resuelta">Resuelta</option><option value="Pendiente">Pendiente de arreglar</option></select></label>'+
+    '<label class="f">Estado<select id="iEst"><option value="Resuelta">Resuelta</option><option value="Pendiente">Pendiente de arreglar</option></select><span class="small muted" style="font-weight:400">Si queda pendiente, cuando se arregle ciérrala desde «Incidencias pendientes» poniendo quién vino y qué se hizo.</span></label>'+
     '<label class="chk"><input type="checkbox" id="iMat"'+(S.iMat?' checked':'')+'> Se ha cambiado o comprado material</label>'+
     (S.iMat?'<div class="row"><label class="f" style="flex:2 1 200px">Qué material<input type="text" id="iMatD" placeholder="Ej. Bombilla LED, manivela antipánico"></label><label class="f" style="flex:0 1 100px">Cantidad<input type="text" id="iCant" inputmode="numeric" value="1"></label></div>':'')+
     fotosInput()+botonesForm('Guardar incidencia')+'</form>'}
+function formCierre(){var x=(B.pend||[]).find(function(i){return i.id===S.cierreId});
+  if(!x)return'<div class="empty"><b>Esta incidencia ya no está pendiente</b></div>'+botonesForm('Volver').replace('<button class="btn pri" ','<button class="btn pri" hidden ');
+  return'<form class="stack" data-form="cierre"><h3 style="font-size:17px;color:var(--brand)">Cerrar incidencia</h3>'+
+    '<div class="banner b-info"><b>'+esc(x.incidencia)+'</b><br><span class="small">'+esc(x.comunidad||comName(x.comunidadId))+' · '+fD(x.fecha)+(x.hora?' '+esc(x.hora):'')+(x.lugar?' · '+esc(x.lugar):'')+' · Anotada por '+esc(x.trabajador)+'</span></div>'+
+    '<div class="row"><label class="f">Día en que se resolvió<input type="date" id="ciFecha" value="'+today()+'"></label><label class="f" style="flex:0 1 120px">Hora<input type="time" id="ciHora" value="'+horaAhora()+'"></label></div>'+
+    '<label class="f">Quién lo ha resuelto<input type="text" id="ciPor" placeholder="Ej. Técnico de Orona, fontanero de la comunidad, yo mismo"></label>'+
+    '<label class="f">Qué se ha hecho<textarea id="ciSol" placeholder="Ej. Han cambiado la placa de la puerta del ascensor. Ya funciona."></textarea></label>'+
+    fotosInput()+botonesForm('Marcar como resuelta')+'</form>'}
+function listaPendTrab(){var l=B.pend||[];if(!l.length)return'';
+  return'<div><div class="eyebrow" style="margin:10px 0 2px">Incidencias pendientes ('+l.length+')</div><div class="list">'+l.map(function(x){
+    return'<div class="li"><span class="t">'+esc(x.incidencia)+'</span><span class="pill p-warn">Pendiente</span><span class="s">'+esc(x.comunidad||comName(x.comunidadId))+' · '+fD(x.fecha)+(x.lugar?' · '+esc(x.lugar):'')+'</span>'+
+    '<div style="grid-column:1/-1"><button class="btn small" data-act="cerrarInc" data-id="'+esc(x.id)+'">Cerrar: ya está resuelta</button></div></div>'}).join('')+'</div></div>'}
 function vRegistros(){
   var f=S.form,body;
-  if(f==='parte')body=formParte();else if(f==='visita')body=formVisita();else if(f==='incidencia')body=formIncidencia();
-  else body='<div class="regbtns">'+[['parte','Parte de trabajo','Tareas, horas y fotos'],['visita','Visita externa','Quién ha venido a la comunidad'],['incidencia','Incidencia','Problemas, averías y material usado']].map(function(x){return'<button class="regbtn" data-act="form" data-v="'+x[0]+'"><b>'+x[1]+'</b><span>'+x[2]+'</span></button>'}).join('')+'</div>';
+  if(f==='parte')body=formParte();else if(f==='visita')body=formVisita();else if(f==='incidencia')body=formIncidencia();else if(f==='cierre')body=formCierre();
+  else body='<div class="regbtns">'+[['parte','Parte de trabajo','Tareas, horas y fotos'],['visita','Visita externa','Quién ha venido a la comunidad'],['incidencia','Incidencia','Problemas, averías y material usado']].map(function(x){return'<button class="regbtn" data-act="form" data-v="'+x[0]+'"><b>'+x[1]+'</b><span>'+x[2]+'</span></button>'}).join('')+'</div>'+listaPendTrab();
   var mine=(B.recientes||[]).slice(0,5);
   return'<section class="card stack"><div class="sec-h"><h2>Registros</h2><span class="small muted">'+fD(today())+'</span></div>'+body+
     (mine.length&&!f?'<div><div class="eyebrow" style="margin:6px 0 2px">Tus últimos registros</div><div class="list">'+mine.map(function(r){return'<div class="li"><span class="t">'+esc(r.comunidad)+'</span><span class="chip k-'+esc(r.k)+'">'+esc(r.k)+'</span><span class="s">'+fD(r.fecha)+' · '+esc(r.texto)+'</span></div>'}).join('')+'</div></div>':'')+'</section>';
@@ -468,7 +482,15 @@ function listaIncidencias(list){
     return'<div class="li"><span class="t">'+esc(x.incidencia)+'</span><span class="row" style="gap:6px;justify-content:flex-end">'+(pend?'<span class="pill p-warn">Pendiente</span>':'<span class="pill p-ok">Resuelta</span>')+'</span>'+
     '<span class="s num">'+fD(x.fecha)+(x.hora?' '+esc(x.hora):'')+(x.lugar?' · '+esc(x.lugar):'')+' · Anotado por '+esc(x.trabajador)+'</span>'+
     '<div style="grid-column:1/-1" class="stack">'+(x.material==='Sí'?'<div class="small"><span class="chip">Material</span> '+esc(x.materialDesc)+(String(x.cantidad)&&String(x.cantidad)!=='1'?' ×'+esc(x.cantidad):'')+'</div>':'<div class="small muted">Sin material</div>')+
-    fotosLinks(x.fotos)+(pend?'<div><button class="btn small" data-act="resolver" data-id="'+esc(x.id)+'">Marcar como resuelta</button></div>':'')+'</div></div>'}).join('')+'</div>';
+    fotosLinks(x.fotos)+(pend?(S.resolv===x.id?formResolverOfi(x):'<div><button class="btn small" data-act="resolver" data-id="'+esc(x.id)+'">Marcar como resuelta</button></div>'):infoSolucion(x,fotosLinks(x.fotosRes)))+'</div></div>'}).join('')+'</div>';
+}
+function txtRes(x){if(x.resueltaTxt)return String(x.resueltaTxt);if(typeof x.resuelta==='string'&&/^\d{2}\/\d{2}\/\d{4}/.test(x.resuelta))return x.resuelta;
+  if(!x.resuelta)return'';var d=new Date(x.resuelta);return isNaN(d)?'':pad(d.getDate())+'/'+pad(d.getMonth()+1)+'/'+d.getFullYear()+' '+pad(d.getHours())+':'+pad(d.getMinutes())}
+function infoSolucion(x,fotos){var cuando=txtRes(x);if(!cuando&&!x.resueltaPor&&!x.solucion&&!fotos)return'';
+  return'<div class="banner b-ok small"><b>Resuelta'+(cuando?' el '+esc(cuando):'')+'</b>'+(x.resueltaPor?' · por '+esc(x.resueltaPor):'')+(x.solucion?'<br>'+esc(x.solucion):'')+(x.cerradaPor?'<br><span class="muted">Cerrada en la app por '+esc(x.cerradaPor)+'</span>':'')+'</div>'+(fotos||'')}
+function formResolverOfi(x){return'<form class="stack" data-form="resolverOfi" data-id="'+esc(x.id)+'" autocomplete="off"><div class="row"><label class="f" style="flex:1 1 200px">Quién lo ha resuelto<input type="text" id="rs-por-'+esc(x.id)+'" placeholder="Ej. Técnico de Orona"></label></div>'+
+  '<label class="f">Qué se ha hecho (opcional)<textarea id="rs-sol-'+esc(x.id)+'" placeholder="Ej. Cambiada la placa de la puerta."></textarea></label>'+
+  '<div class="row"><button class="btn pri small" '+(S.busy?'disabled':'')+'>Guardar como resuelta</button><button type="button" class="btn ghost small" data-act="resolverNo">Cancelar</button></div></form>';
 }
 function vComDet(){
   var c=OF.com.find(function(x){return x.id===S.comSel});if(!c){S.comSel=null;return vComs()}
@@ -669,7 +691,7 @@ function pVisitas(l){if(!l.length)return'<div class="empty"><b>Sin visitas anota
     '<div style="grid-column:1/-1" class="stack">'+(x.motivo?'<div class="banner b-info">'+esc(x.motivo)+'</div>':'')+pFotos('v'+x.id,x.fotos)+'</div></div>'}).join('')+'</div>'}
 function pIncidencias(l){if(!l.length)return'<div class="empty"><b>Sin incidencias anotadas</b></div>';
   return'<div class="list">'+l.map(function(x){var pend=x.estado!=='Resuelta';return'<div class="li"><span class="t">'+esc(x.incidencia)+'</span><span>'+(pend?'<span class="pill p-warn">Pendiente</span>':'<span class="pill p-ok">Resuelta</span>')+'</span><span class="s num">'+fD(x.fecha)+(x.hora?' '+esc(x.hora):'')+(x.lugar?' · '+esc(x.lugar):'')+' · '+esc(x.trabajador)+'</span>'+
-    '<div style="grid-column:1/-1" class="stack">'+(x.material==='Sí'?'<div class="small"><span class="chip">Material</span> '+esc(x.materialDesc)+(x.cantidad&&String(x.cantidad)!=='1'?' ×'+esc(x.cantidad):'')+'</div>':'')+pFotos('i'+x.id,x.fotos)+'</div></div>'}).join('')+'</div>'}
+    '<div style="grid-column:1/-1" class="stack">'+(x.material==='Sí'?'<div class="small"><span class="chip">Material</span> '+esc(x.materialDesc)+(x.cantidad&&String(x.cantidad)!=='1'?' ×'+esc(x.cantidad):'')+'</div>':'')+pFotos('i'+x.id,x.fotos)+(pend?'':infoSolucion({resueltaTxt:x.resuelta,resueltaPor:x.resueltaPor,solucion:x.solucion},pFotos('ir'+x.id,x.fotosRes)))+'</div></div>'}).join('')+'</div>'}
 
 /* ---------- render ---------- */
 function render(skip){
@@ -732,7 +754,9 @@ var A={
   pfotos:function(d){var k=d.k,ids=d.ids.split(',');FOTOS[k]='cargando';render();
     Promise.all(ids.map(function(id){return call('portalFoto',CLIENTE,id).catch(function(){return''})})).then(function(l){FOTOS[k]=l;render()})},
   zoom:function(d,b){var z=document.createElement('div');z.className='zoom';z.innerHTML='<img src="'+b.src+'" alt="Foto">';z.onclick=function(){z.remove()};document.body.appendChild(z)},
-  resolver:function(d){adm('resolverIncidencia',d.id).then(function(ok){if(ok)toast('Incidencia marcada como resuelta','ok')})},
+  resolver:function(d){S.resolv=d.id;render()},
+  resolverNo:function(){S.resolv=null;render()},
+  cerrarInc:function(d){S.form='cierre';S.cierreId=d.id;S.fotos=[];render('ci');arriba()},
   newPin:function(d){adm('cambiarTrabajador',{id:d.id,nuevoPin:true}).then(function(ok){if(ok)toast('PIN nuevo generado. Envíaselo al trabajador.','ok')})},
   baja:function(d){confirmar('baja',d.id,function(){adm('cambiarTrabajador',{id:d.id,activo:d.v==='1'})})},
   delTrab:function(d){confirmar('delTrab',d.id,function(){adm('borrarTrabajador',d.id).then(function(ok){if(ok){S.trabSel=null;render();arriba();toast('Trabajador eliminado','ok')}})})},
@@ -774,8 +798,8 @@ function comprimir(file){return new Promise(function(res,rej){var img=new Image(
   img.onerror=function(){URL.revokeObjectURL(u);rej()};img.src=u})}
 function reciente(k,fecha,cid,texto){B.recientes=[{k:k,fecha:fecha,comunidad:comName(cid),texto:texto}].concat(B.recientes||[]).slice(0,5);jset('jm_boot',B)}
 function guardarOtro(kind,d,texto,k){OUT.otros.push({kind:kind,data:d});saveOut();reciente(k,d.fecha,d.comunidadId,texto);
-  S.form=null;S.fotos=[];S.pCom=null;render(kind==='visita'?'v':'i');arriba();
-  flush().then(function(ok){toast(ok?k+(k==='Incidencia'||k==='Visita'?' guardada':' guardado'):'Sin cobertura: queda guardado en el móvil y se enviará al volver la señal.',ok?'ok':'')})}
+  S.form=null;S.fotos=[];S.pCom=null;render(kind==='visita'?'v':kind==='cierre'?'ci':'i');arriba();
+  flush().then(function(ok){toast(ok?(kind==='cierre'?'Incidencia cerrada':k+(k==='Incidencia'||k==='Visita'?' guardada':' guardado')):'Sin cobertura: queda guardado en el móvil y se enviará al volver la señal.',ok?'ok':'')})}
 function v(id){var el=document.getElementById(id);return el?String(el.value||'').trim():''}
 var F={
   dni:function(){var d=v('dniIn').toUpperCase().replace(/[^A-Z0-9]/g,'');if(d.length<8){toast('Escribe tu DNI o NIE completo.','bad');return}S.dni=d;S.paso='pin';S.pin='';render()},
@@ -795,6 +819,13 @@ var F={
     if(S.iMat&&!v('iMatD')){toast('Escribe qué material se ha cambiado o comprado.','bad');return}
     var d={id:newId(),comunidadId:cid,fecha:fecha,hora:v('iHora'),lugar:v('iLug'),incidencia:v('iInc'),estado:v('iEst'),material:!!S.iMat,materialDesc:S.iMat?v('iMatD'):'',cantidad:S.iMat?(v('iCant')||'1'):'',fotos:S.fotos.slice()};
     guardarOtro('incidencia',d,d.incidencia+' · '+d.estado,'Incidencia')},
+  cierre:function(){if(S.busy)return;var x=(B.pend||[]).find(function(i){return i.id===S.cierreId});if(!x){S.form=null;render();return}
+    var fecha=v('ciFecha');if(!fecha){toast('Pon el día en que se resolvió.','bad');return}
+    if(!v('ciPor')&&!v('ciSol')){toast('Escribe quién lo ha resuelto o qué se ha hecho.','bad');return}
+    var d={id:x.id,comunidadId:x.comunidadId,fecha:fecha,hora:v('ciHora'),resueltaPor:v('ciPor'),solucion:v('ciSol'),fotos:S.fotos.slice()};
+    B.pend=(B.pend||[]).filter(function(i){return i.id!==x.id});
+    guardarOtro('cierre',d,x.incidencia+' · Resuelta','Incidencia')},
+  resolverOfi:function(f){var id=f.dataset.id;adm('resolverIncidencia',{id:id,resueltaPor:v('rs-por-'+id),solucion:v('rs-sol-'+id)}).then(function(ok){if(ok){S.resolv=null;render();toast('Incidencia marcada como resuelta','ok')}})},
   ofi:function(){var pin=v('ofiPin');if(!pin)return;S.busy=true;render();
     call('entrarOficina',{admin:true,pin:pin},APPURL).then(function(d){ADM=pin;try{sessionStorage.setItem('jm_adm',pin)}catch(e){}OF=d;S.view='ofi';S.busy=false;render('ofi')})
     .catch(function(e){S.busy=false;render('ofi');toast(appMsg(e)||'Sin conexión.','bad')})},
